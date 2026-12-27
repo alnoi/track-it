@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BoardScreen: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Bindable var model: AppModel
   let boardID: UUID
   var search: String
@@ -157,7 +158,7 @@ struct BoardScreen: View {
         }.buttonStyle(.bordered).disabled(!model.canEditCollections)
       }
       #if os(iOS)
-      .padding(.horizontal, 16).padding(.vertical, 8)
+      .padding(.horizontal, 16).padding(.vertical, 8).padding(.bottom, dockScrollInset)
       #else
       .padding(20)
       #endif
@@ -239,6 +240,7 @@ struct BoardScreen: View {
   }
 }
 private struct BoardColumn: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @State private var taskEndPosition = CGFloat.infinity
   @Bindable var model: AppModel
   var title: String
@@ -316,7 +318,7 @@ private struct BoardColumn: View {
           }
             .id(QuickTaskScrollTarget(listID: listID))
             .modifier(TaskListEndMarker(space: listID ?? ListOrdering.inboxID) { taskEndPosition = $0 })
-        }.padding(2)
+        }.padding(2).padding(.bottom, dockScrollInset)
       }.modifier(BoardDragAutoscroll(axis: .vertical,
           enabled: taskDragSession.source != nil && taskDragSession.hoveredListID == (listID ?? ListOrdering.inboxID),
           headerID: listID ?? ListOrdering.inboxID))

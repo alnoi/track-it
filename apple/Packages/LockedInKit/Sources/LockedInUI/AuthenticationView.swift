@@ -27,10 +27,6 @@ struct AuthenticationView: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack {
-        Color.primary.opacity(colorScheme == .dark ? 0.025 : 0.015)
-        RadialGradient(colors: [Color.accent.opacity(colorScheme == .dark ? 0.14 : 0.09), .clear],
-          center: .init(x: 0.25, y: 0.18), startRadius: 12, endRadius: 650)
-          .allowsHitTesting(false)
         ScrollView {
           VStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 26) {
@@ -81,6 +77,26 @@ struct AuthenticationView: View {
             .frame(minHeight: geometry.size.height)
         }.scrollIndicators(.hidden)
       }
+    }
+    #if os(iOS)
+    .bugReportAccess(model: model, reserveSpace: true)
+    #endif
+    .background {
+      ZStack {
+        Color.primary.opacity(colorScheme == .dark ? 0.025 : 0.015)
+        RadialGradient(colors: [Color.accent.opacity(colorScheme == .dark ? 0.14 : 0.09), .clear],
+          center: .init(x: 0.25, y: 0.18), startRadius: 12, endRadius: 650)
+          .allowsHitTesting(false)
+        #if os(iOS)
+        if colorScheme == .dark {
+          LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.70), endPoint: .bottom)
+        }
+        #endif
+      }
+      #if os(iOS)
+      .ignoresSafeArea(.container, edges: .bottom)
+      #endif
+      .allowsHitTesting(false)
     }
     .submitOnEnter(enabled: !working) { submit() }
     .onAppear { focusedField = username.isEmpty ? .username : .password }
@@ -183,7 +199,12 @@ struct AuthenticationView: View {
       .contentShape(RoundedRectangle(cornerRadius: 16))
       .keyboardInputArea()
       .simultaneousGesture(TapGesture().onEnded { focusedField = field })
+      #if os(iOS)
+      // Move the entire row together when the keyboard changes the scroll viewport.
+      .geometryGroup()
+      #else
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: focusedField)
+      #endif
   }
   private var submitButton: some View {
     let unavailable = working || username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty

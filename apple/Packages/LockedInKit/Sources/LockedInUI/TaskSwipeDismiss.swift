@@ -25,9 +25,13 @@ struct TaskSwipeDismiss: UIViewControllerRepresentable {
     override func loadView() { view = UIView(); view.isUserInteractionEnabled = false }
     override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); attach?() }
   }
-  @MainActor final class Coordinator: NSObject, UIAdaptivePresentationControllerDelegate {
+  @MainActor final class Coordinator: NSObject, UISheetPresentationControllerDelegate {
     var enabled = false
     var attempt: (() -> Void)?
+    func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ sheet: UISheetPresentationController) {
+      (previousDelegate as? UISheetPresentationControllerDelegate)?
+        .sheetPresentationControllerDidChangeSelectedDetentIdentifier?(sheet)
+    }
     private weak var presentation: UIPresentationController?
     private weak var previousDelegate: UIAdaptivePresentationControllerDelegate?
     func watch(_ anchor: UIViewController) {

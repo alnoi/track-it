@@ -2,12 +2,14 @@ import LockedInDomain
 import SwiftUI
 
 struct TaskListScreen: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Bindable var model: AppModel
   let destination: Destination
   var search: String
   var showCompleted: Bool
   var open: (TaskRecord) -> Void
   var create: () -> Void
+  var startSearch: () -> Void = {}
   @State private var taskDragSession = BoardReorderSession(kind: .task)
   private var tasks: [TaskRecord] {
     model.orderedTasks(
@@ -21,8 +23,37 @@ struct TaskListScreen: View {
       return false
     }
   }
+  private var phone: Bool {
+    #if os(iOS)
+    UIDevice.current.userInterfaceIdiom == .phone
+    #else
+    false
+    #endif
+  }
   private var hasQuickEntry: Bool { destination == .today || destination == .inbox }
   var body: some View {
+    Group {
+      if destination == .today && (phone || desktop) {
+        today
+      } else {
+        standardList
+      }
+    }.onDisappear { taskDragSession.reset() }
+  }
+  private var desktop: Bool {
+    #if os(macOS)
+    true
+    #else
+    false
+    #endif
+  }
+  private var searchButton: some View {
+    Button(action: startSearch) {
+      Image(systemName: "magnifyingglass").font(.title2).frame(width: 44, height: 44)
+    }.buttonStyle(.plain).accessibilityLabel("Найти задачу")
+  }
+
+  private var standardList: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         VStack(alignment: .leading, spacing: 5) {
@@ -34,25 +65,28 @@ struct TaskListScreen: View {
           Text("\(tasks.count) задач").font(.largeTitle.bold())
         }
         Spacer()
-        Button(action: create) { Label("Добавить", systemImage: "plus") }.buttonStyle(
-          .borderedProminent
-        )
-        .disabled(!model.canEdit)
-      }.padding(24)
-      if tasks.isEmpty && !hasQuickEntry {
+        if phone && destination == .inbox {
+          searchButton
+        } else if !phone {
+          Button(action: create) { Label("Добавить", systemImage: "plus") }
+            .buttonStyle(.borderedProminent).disabled(!model.canEdit)
+        }
+      }.padding(.leading, 24).padding(.vertical, 24)
+        .padding(.trailing, phone && destination == .inbox ? 18 : 24)
+      if tasks.isEmpty && (!hasQuickEntry || phone) {
         EmptyState(
           symbol: search.isEmpty ? "checklist" : "magnifyingglass",
           title: search.isEmpty ? "Здесь пока спокойно" : "Ничего не найдено",
           message: search.isEmpty
             ? "Запиши первую задачу. Для начала достаточно названия."
             : "Попробуй другое название или очисти поиск.",
-          action: search.isEmpty && model.canEdit ? create : nil)
+          action: !phone && search.isEmpty && model.canEdit ? create : nil)
       } else if destination == .overdue {
         ScrollView {
           LazyVStack(spacing: 6) {
             TaskReorderGroup(model: model, tasks: tasks, session: taskDragSession, open: open,
               restrictedMenu: true)
-          }.padding(.horizontal, 16).padding(.vertical, 8)
+          }.padding(.horizontal, 16).padding(.vertical, 8).padding(.bottom, dockScrollInset)
         }.refreshable { await model.refresh() }
       } else {
         ScrollViewReader { proxy in
@@ -60,8 +94,8 @@ struct TaskListScreen: View {
         ScrollView {
           LazyVStack(spacing: 6) {
             taskCards
-            quickEntry(proxy)
-          }.padding(.horizontal, 16).padding(.vertical, 8)
+            if !phone { quickEntry(proxy) }
+          }.padding(.horizontal, 16).padding(.vertical, 8).padding(.bottom, dockScrollInset)
         }.refreshable { await model.refresh() }
         #else
         List {
@@ -75,8 +109,102 @@ struct TaskListScreen: View {
         #endif
         }
       }
-    }.onDisappear { taskDragSession.reset() }
+    }
   }
+
+  private var today: some View {
+    let now = Date.now
+    let planned = DayPlan.tasks(model.snapshot.currentTasks, on: now).filter {
+      $0.completed || !WidgetAgenda.isOverdue($0, now: now)
+    }
+    let visible = model.orderedTasks(planned.filter {
+      (phone || showCompleted || !$0.completed) &&
+        (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)
+          || ($0.description?.localizedCaseInsensitiveContains(search) ?? false))
+    })
+    let timed = visible.filter { $0.plannedAt != nil }.sorted {
+      ($0.plannedAt ?? .distantFuture) < ($1.plannedAt ?? .distantFuture)
+    }
+    let untimed = visible.filter { $0.plannedAt == nil }
+    return VStack(alignment: .leading, spacing: 0) {
+      #if os(macOS)
+      HStack {
+        VStack(alignment: .leading, spacing: 5) {
+          Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+            .font(.subheadline).foregroundStyle(.secondary)
+          Text("\(visible.count) задач").font(.largeTitle.bold())
+        }
+        Spacer()
+        Button(action: create) { Label("Добавить", systemImage: "plus") }
+          .buttonStyle(.borderedProminent).disabled(!model.canEdit)
+      }.padding(24)
+      #endif
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: phone ? 9 : 6) {
+            #if os(iOS)
+            todayHeader(now, done: planned.filter(\.completed).count, total: planned.count)
+            #endif
+            if !timed.isEmpty {
+              groupTitle("По времени")
+              ForEach(timed) { task in
+                TaskRow(model: model, task: task, open: { open(task) }, todayStyle: true)
+              }
+            }
+            if !untimed.isEmpty {
+              groupTitle("Без времени").padding(.top, timed.isEmpty ? 0 : 14)
+              TaskReorderGroup(model: model, tasks: untimed, session: taskDragSession, open: open,
+                todayStyle: true)
+            }
+            if visible.isEmpty && (phone || !search.isEmpty) {
+              EmptyState(symbol: search.isEmpty ? "sun.max" : "magnifyingglass",
+                title: search.isEmpty ? "На сегодня планов нет" : "Ничего не найдено",
+                message: search.isEmpty ? "Нажми «+», чтобы добавить задачу." : "Попробуй другое название или очисти поиск.")
+                .frame(maxWidth: .infinity).padding(.top, 28)
+            }
+            #if os(macOS)
+            quickEntry(proxy)
+            #endif
+          }.padding(.horizontal, phone ? 18 : 20).padding(.bottom, 16).padding(.bottom, dockScrollInset)
+        }.refreshable { await model.refresh() }
+      }
+    }
+  }
+
+  private func groupTitle(_ title: String) -> some View {
+    Text(title).font(phone ? .title3.bold() : .headline)
+      .padding(.bottom, phone ? 4 : 2).accessibilityAddTraits(.isHeader)
+  }
+
+  #if os(iOS)
+  private func todayHeader(_ date: Date, done: Int, total: Int) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        VStack(alignment: .leading, spacing: 3) {
+          let day = date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+          Text(day.prefix(1).uppercased() + day.dropFirst()).font(.subheadline).foregroundStyle(.secondary)
+          Text("Сегодня").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        }
+        Spacer()
+        searchButton
+      }
+      HStack(spacing: 16) {
+        GeometryReader { area in
+          Capsule().fill(Color.primary.opacity(0.10))
+            .overlay(alignment: .leading) {
+              Capsule().fill(Color.accent.gradient)
+                .frame(width: area.size.width * CGFloat(done) / CGFloat(max(total, 1)))
+                .animation(.smooth(duration: 0.3), value: done)
+            }
+        }.frame(height: 7)
+        Text("\(done) из \(total)").font(.subheadline.weight(.medium))
+          .foregroundStyle(.secondary).monospacedDigit().fixedSize()
+      }.accessibilityElement(children: .ignore)
+        .accessibilityLabel("Выполнено \(done) из \(total)")
+    }.padding(.top, 6).padding(.bottom, 18)
+  }
+  #endif
+
   private var taskCards: some View {
     TaskReorderGroup(model: model, tasks: tasks, session: taskDragSession, open: open,
       reorderEnabled: destination != .completed,
@@ -122,6 +250,14 @@ struct TaskRow: View {
   var restrictedMenu = false
   var showsListStatus = false
   var showsCompletionDate = false
+  var todayStyle = false
+  private var phoneToday: Bool {
+    #if os(iOS)
+    todayStyle
+    #else
+    false
+    #endif
+  }
   @Environment(\.revealProject) private var revealProject
   @Environment(\.currentProjectID) private var currentProjectID
   @State private var showInspector = false
@@ -166,7 +302,7 @@ struct TaskRow: View {
         }
       } label: {
         Image(systemName: displayedCompleted ? "checkmark.circle.fill" : "circle").font(
-          .system(size: 17)
+          .system(size: phoneToday ? 22 : 17)
         )
         .foregroundStyle(displayedCompleted ? Color.accent : Color.secondary.opacity(0.6))
         .contentTransition(.symbolEffect(.replace))
@@ -188,7 +324,7 @@ struct TaskRow: View {
             }
           }
           if let date = task.deadlineAt ?? task.deadlineDate.flatMap(DateOnly.parse)
-            ?? task.plannedAt ?? task.plannedDate.flatMap(DateOnly.parse) ?? task.recurrence.map({ $0.rule.date($0.date) })
+            ?? (todayStyle ? nil : task.plannedAt ?? task.plannedDate.flatMap(DateOnly.parse) ?? task.recurrence.map({ $0.rule.date($0.date) }))
           {
             Text(
               date.formatted(
@@ -222,6 +358,12 @@ struct TaskRow: View {
           .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
       }
       }
+      if todayStyle, let start = task.plannedAt {
+        Button(action: openInspector) {
+          Text(start.formatted(date: .omitted, time: .shortened))
+            .font(.subheadline).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+        }.buttonStyle(.plain)
+      }
       let urls = TaskLinks(stored: task.description).urls
       if let url = urls.first {
         Link(destination: url) {
@@ -240,7 +382,7 @@ struct TaskRow: View {
     }
       if showsCompletionDate && task.completed { CompletedTaskDateLabel(task: task) }
     }
-    .padding(.horizontal, 10).padding(.vertical, 8)
+    .padding(.horizontal, phoneToday ? 14 : 10).padding(.vertical, phoneToday ? 14 : 8)
     .background(mergedCard ? Color.clear : Color.taskCardSurface, in: RoundedRectangle(cornerRadius: 12))
     .overlay {
       RoundedRectangle(cornerRadius: 12).strokeBorder(

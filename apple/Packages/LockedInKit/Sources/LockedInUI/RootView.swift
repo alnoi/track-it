@@ -17,10 +17,21 @@ public struct LockedInRootView: View {
   @Bindable private var model: AppModel
   @State private var projectReturnToBoard = false
   @State private var projectFocus: ProjectFocus?
-  @State private var destination: Destination? = .board
+  private static var startScreen: Destination {
+    #if os(iOS)
+    if UIDevice.current.userInterfaceIdiom == .phone { return .today }
+    #endif
+    return .board
+  }
+  @State private var destination: Destination? = Self.startScreen
   @State private var navigationHistory = NavigationHistory(initial: Destination.board)
   #if os(iOS)
-  @State private var phoneHistory = PhoneNavigationHistory()
+  @State private var phoneHistory = PhoneNavigationHistory(initial: Self.startScreen)
+  @State private var phoneDraft: TaskPresentation?
+  @State private var phoneDockHeight: CGFloat = 68
+  private var phoneDockInset: CGFloat {
+    usesPhoneNavigation && !searchPresented ? phoneDockHeight + 12 : 0
+  }
   #endif
   @State private var phoneDirection = CalendarPageDirection()
   @State private var hoverSidebar = false
@@ -46,9 +57,6 @@ public struct LockedInRootView: View {
     Group {
       if model.needsAuthentication {
         AuthenticationView(model: model)
-          #if os(iOS)
-          .bugReportAccess(model: model, reserveSpace: true)
-          #endif
       }
       else { workspace }
     }
@@ -116,13 +124,6 @@ public struct LockedInRootView: View {
     false
     #endif
   }
-  private var phoneBoardActive: Bool {
-    guard usesPhoneNavigation else { return false }
-    switch destination ?? .board {
-    case .board, .boardDetail: return true
-    default: return false
-    }
-  }
   private var usesPhoneNavigation: Bool {
     #if os(iOS)
     UIDevice.current.userInterfaceIdiom == .phone
@@ -161,16 +162,20 @@ public struct LockedInRootView: View {
     #endif
   }
   private var navigationGesturesEnabled: Bool {
-    taskPresentation == nil && boardPresentation == nil && listPresentation == nil
+    #if os(iOS)
+    if phoneDraft != nil { return false }
+    #endif
+    return taskPresentation == nil && boardPresentation == nil && listPresentation == nil
       && !showSettings && !showProfile
   }
   private func resetAccountNavigation() {
-    destination = .board
+    destination = Self.startScreen
     projectFocus = nil
     projectReturnToBoard = false
     navigationHistory = NavigationHistory(initial: .board)
     #if os(iOS)
-    phoneHistory = PhoneNavigationHistory()
+    phoneHistory = PhoneNavigationHistory(initial: Self.startScreen)
+    phoneDraft = nil
     compactColumn = .detail
     #endif
     search = ""; searchPresented = false
@@ -223,6 +228,9 @@ public struct LockedInRootView: View {
             enabled: projectReturnToBoard && isProjectScreen && navigationGesturesEnabled,
             back: returnToGeneralBoard))
         }
+        #if os(iOS)
+        .environment(\.dockScrollInset, phoneDockInset)
+        #endif
         .overlay {
           if let token = model.dayProgress.celebrationID {
             DayCompletionCelebration(token: token) {
@@ -233,35 +241,43 @@ public struct LockedInRootView: View {
           }
         }
         .animation(.easeOut(duration: 0.2), value: model.dayProgress.celebrationID)
-        .navigationTitle(phoneCalendarActive ? "" : (destination ?? .calendar).title(in: model.snapshot))
+        .navigationTitle(phoneCalendarActive || (usesPhoneNavigation && destination == .today) ? "" : (destination ?? .calendar).title(in: model.snapshot))
         #if os(iOS)
           .navigationBarTitleDisplayMode(.inline)
           .toolbar(.visible, for: .navigationBar)
           .navigationBarBackButtonHidden(usesPhoneNavigation)
         #endif
+        #if os(iOS)
+        .modifier(PhoneSearchPlacement(phone: usesPhoneNavigation, text: $search, presented: $searchPresented))
+        #else
         .searchable(text: $search, isPresented: $searchPresented, prompt: "Найти задачу")
+        #endif
         #if os(macOS)
         .toolbar(removing: .sidebarToggle)
         #endif
         .toolbar {
           #if os(iOS)
-          ToolbarItem(placement: .topBarLeading) {
-            if usesPhoneNavigation && canNavigateBack {
-              Button(action: navigateBack) { Image(systemName: "chevron.left") }
-                .accessibilityLabel("Вернуться на предыдущий экран")
+          if usesPhoneNavigation {
+            ToolbarItemGroup(placement: .topBarLeading) {
+              if currentBoardID != nil && canNavigateBack {
+                Button(action: navigateBack) { Image(systemName: "chevron.left") }
+                  .accessibilityLabel("Вернуться на предыдущий экран")
+              }
+              if destination != .today && destination != .inbox && !searchPresented {
+                Button("Найти задачу", systemImage: "magnifyingglass") { searchPresented = true }
+                  .labelStyle(.iconOnly)
+              }
             }
-          }
-          if phoneBoardActive {
             ToolbarItemGroup(placement: .topBarTrailing) {
               BugReportButton(model: model)
-              actionsToolbarMenu
-              refreshToolbarActions
+              if !phoneCalendarActive { actionsToolbarMenu }
+              phoneAccount
             }
           } else {
             ToolbarItem(placement: .topBarTrailing) { BugReportButton(model: model) }
           }
           #endif
-          if !phoneBoardActive {
+          if !usesPhoneNavigation {
             ToolbarItemGroup(placement: .primaryAction) { refreshToolbarActions }
             ToolbarItem(placement: .automatic) { actionsToolbarMenu }
           }
@@ -286,15 +302,31 @@ public struct LockedInRootView: View {
       .modifier(PhoneHistoryGestures(enabled: usesPhoneNavigation && navigationGesturesEnabled,
         canGoBack: canNavigateBack, canGoForward: canNavigateForward,
         back: navigateBack, forward: navigateForward))
-      .onChange(of: compactColumn) { _, _ in recordPhoneScreen() }
+      .onChange(of: compactColumn) { _, _ in
+        recordPhoneScreen()
+        if usesPhoneNavigation {
+          if compactColumn == .sidebar { searchPresented = false; search = "" }
+          model.dayProgress.setOverdueVisible(currentPhoneScreen == .section(.overdue) && scenePhase == .active)
+        }
+      }
       .simultaneousGesture(
         SpatialTapGesture(coordinateSpace: .global).onEnded { event in
           NotificationCenter.default.post(name: .quickTaskOutsideTap, object: event.location)
         })
+      .overlay(alignment: .bottom) {
+        if usesPhoneNavigation && !searchPresented {
+          PhoneDock(screen: currentPhoneScreen, unread: model.dayProgress.unreadOverdueCount,
+            enabled: model.canEdit, select: choosePhoneTab, create: beginPhoneTask)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { phoneDockHeight = $0 }
+        }
+      }
+      .sheet(item: $phoneDraft) { draft in
+        PhoneQuickTask(model: model, input: draft.input)
+      }
     #endif
     .background { SearchOutsideClick().allowsHitTesting(false) }
     .background {
-      AppShortcutHandler(enabled: taskPresentation == nil && boardPresentation == nil && listPresentation == nil && !showSettings && !showProfile,
+      AppShortcutHandler(enabled: navigationGesturesEnabled,
         handle: handleShortcut).allowsHitTesting(false)
     }
     .onChange(of: theme) { _, _ in model.publishWidgets() }
@@ -307,6 +339,7 @@ public struct LockedInRootView: View {
       model.dayProgress.setOverdueVisible(value == .overdue && scenePhase == .active)
       #if os(iOS)
       recordPhoneScreen()
+      if usesPhoneNavigation { searchPresented = false; search = "" }
       if value != .calendar { model.calendarFocus = nil }
       #endif
     }
@@ -383,7 +416,7 @@ public struct LockedInRootView: View {
       }
     #endif
     .onChange(of: scenePhase) { _, value in
-      model.dayProgress.setOverdueVisible(destination == .overdue && value == .active)
+      model.dayProgress.setOverdueVisible((!usesPhoneNavigation || compactColumn == .detail) && destination == .overdue && value == .active)
       if value == .active && model.hasLoaded { Task { await model.refresh(); await model.refreshReminders() } }
       if value == .background { model.publishWidgets(forceReload: true) }
     }
@@ -427,8 +460,8 @@ public struct LockedInRootView: View {
       }.padding(18)
       #endif
       List(selection: usesPhoneNavigation ? nil : $destination) {
-        Section("Пространство") {
-          ForEach([Destination.today, .inbox, .calendar, .board, .projects], id: \.self) { route in
+        Section(usesPhoneNavigation ? "Обзор" : "Пространство") {
+          ForEach(usesPhoneNavigation ? [Destination.board, .projects] : [Destination.today, .inbox, .calendar, .board, .projects], id: \.self) { route in
             sidebarLink(route) {
               Label(route.title(in: model.snapshot), systemImage: route.symbol)
             }.contextMenu {
@@ -513,7 +546,7 @@ public struct LockedInRootView: View {
           }
         }
       }.listStyle(.sidebar).scrollContentBackground(.hidden)
-      if let profile = model.profileUser, model.authSession != nil {
+      if !usesPhoneNavigation, let profile = model.profileUser, model.authSession != nil {
         Button { showProfile = true } label: {
           HStack(spacing: 11) {
             ProfileAvatar(emoji: profile.avatarEmoji, size: 38)
@@ -549,16 +582,13 @@ public struct LockedInRootView: View {
       }.padding(16)
     }
     #if os(iOS)
-    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .contentMargins(.bottom, usesPhoneNavigation ? phoneDockInset : nil, for: .scrollContent)
+    .navigationTitle(usesPhoneNavigation ? "Доски" : "").navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        if usesPhoneNavigation && canNavigateBack {
-          Button(action: navigateBack) { Image(systemName: "chevron.left") }
-            .accessibilityLabel("Вернуться на предыдущий экран")
-        }
-      }
       ToolbarItem(placement: .topBarLeading) { BugReportButton(model: model) }
-      ToolbarItem(placement: .topBarTrailing) { sidebarBrand }
+      ToolbarItem(placement: .topBarTrailing) {
+        if usesPhoneNavigation { phoneAccount } else { sidebarBrand }
+      }
     }
     #else
     .navigationTitle("TrackIt")
@@ -579,6 +609,12 @@ public struct LockedInRootView: View {
   @ViewBuilder private var actionsToolbarMenu: some View {
     if !phoneCalendarActive {
       Menu {
+        #if os(iOS)
+        if usesPhoneNavigation {
+          Button("Обновить всё", systemImage: "arrow.clockwise") { Task { await model.refreshAll() } }
+            .disabled(model.isLoading || model.isRefreshingAll)
+        }
+        #endif
         Toggle("Показывать завершённые", isOn: $showCompleted)
         Button("Новая доска", systemImage: "rectangle.stack.badge.plus") {
           boardPresentation = BoardPresentation()
@@ -596,7 +632,7 @@ public struct LockedInRootView: View {
             boardPresentation = BoardPresentation(input: BoardInput(parentID: id))
           }
         }
-        Button("Настройки", systemImage: "gearshape") { showSettings = true }
+        if !usesPhoneNavigation { Button("Настройки", systemImage: "gearshape") { showSettings = true } }
       } label: {
         Label("Действия", systemImage: "ellipsis.circle")
       }
@@ -642,10 +678,9 @@ public struct LockedInRootView: View {
             symbol: model.isOffline ? "wifi.slash" : "exclamationmark.triangle",
             title: model.isOffline ? "Нет связи с сервером" : "Не удалось загрузить данные",
             message: model.syncWarning ?? model.errorMessage ?? RequestFailure.internalError.localizedDescription)
-          HStack {
-            Button("Повторить") { Task { await model.refresh() } }.buttonStyle(.bordered)
-            Button("Настроить подключение") { showSettings = true }.buttonStyle(.borderedProminent)
-          }.padding(.bottom, 44)
+          Button("Повторить") { Task { await model.refresh() } }
+            .buttonStyle(.borderedProminent)
+            .padding(.bottom, 44)
         }
       }
     } else {
@@ -694,7 +729,7 @@ public struct LockedInRootView: View {
         TaskListScreen(
           model: model, destination: destination ?? .all, search: search,
           showCompleted: showCompleted,
-          open: openTask, create: { addTask() })
+          open: openTask, create: { addTask() }, startSearch: { searchPresented = true })
       }
     }
   }
@@ -718,6 +753,48 @@ public struct LockedInRootView: View {
     #endif
   }
   #if os(iOS)
+  private var phoneAccount: some View {
+    let hasProfile = model.profileUser != nil && model.authSession != nil
+    return Button {
+      if hasProfile { showProfile = true } else { showSettings = true }
+    } label: {
+      ProfileAvatar(emoji: model.profileUser?.avatarEmoji ?? "", size: 30)
+    }.accessibilityLabel(hasProfile ? "Профиль" : "Настройки")
+  }
+
+  private func choosePhoneTab(_ screen: PhoneScreen) {
+    finishPhoneQuickEntry()
+    searchPresented = false
+    search = ""
+    if screen == .menu {
+      compactColumn = .sidebar
+    } else if case .section(let route) = screen {
+      if route == .calendar { model.calendarFocus = CalendarTaskFocus(date: .now) }
+      destination = route
+      compactColumn = .detail
+    }
+  }
+
+  private func beginPhoneTask() {
+    guard model.canEdit, navigationGesturesEnabled else { return }
+    finishPhoneQuickEntry()
+    searchPresented = false
+    var input = TaskInput()
+    switch currentPhoneScreen {
+    case .section(.today): input.plannedDate = DateOnly.string(.now)
+    case .section(.calendar):
+      let day = phoneCalendarPosition?.date ?? model.calendarFocus?.date ?? .now
+      let time = Calendar.current.dateComponents([.hour, .minute], from: .now)
+      input.plannedAt = Calendar.current.date(bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: day) ?? day
+      input.durationMinutes = 60
+    case .section(.board), .section(.boardDetail): input = withCurrentBoardTags(input)
+    case .section(.list(let id)): input.listID = id
+    case .section(.tag(let id)): input.tagIDs = [id]
+    default: break
+    }
+    phoneDraft = TaskPresentation(input: input)
+  }
+
   private func finishPhoneQuickEntry() {
     NotificationCenter.default.post(name: .quickTaskOutsideTap, object: CGPoint(x: -10_000, y: -10_000))
   }
@@ -731,6 +808,7 @@ public struct LockedInRootView: View {
   private func restorePhoneScreen(_ entry: PhoneNavigationEntry) {
     finishPhoneQuickEntry()
     searchPresented = false
+    search = ""
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
       switch entry.screen {
       case .menu: compactColumn = .sidebar
@@ -752,6 +830,9 @@ public struct LockedInRootView: View {
       DispatchQueue.main.async { searchPresented = true }
       return true
     case .newInboxTask:
+      #if os(iOS)
+      if usesPhoneNavigation { beginPhoneTask(); return true }
+      #endif
       guard model.canEdit else { return true }
       if destination == .today || destination == .inbox || destination == .projects || currentBoardID != nil { addTask() }
       else { taskPresentation = TaskPresentation(input: TaskInput()) }
@@ -831,6 +912,9 @@ public struct LockedInRootView: View {
     taskPresentation = TaskPresentation(input: TaskInput())
   }
   private func addTask() {
+    #if os(iOS)
+    if usesPhoneNavigation && destination != .projects { beginPhoneTask(); return }
+    #endif
     var input = TaskInput()
     if destination == .projects { input.isProject = true }
     if destination == .today { input.plannedAt = .now }

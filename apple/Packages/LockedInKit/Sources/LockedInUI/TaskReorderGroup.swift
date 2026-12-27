@@ -13,6 +13,7 @@ struct TaskReorderGroup: View {
   var newestCompletedFirst = false
   var showsCompletionDates = false
   var destinationListID: UUID? = nil
+  var todayStyle = false
   private var previewTasks: [TaskRecord] {
     var result = tasks
     if let source = session.source, let placement = session.placement,
@@ -61,7 +62,7 @@ struct TaskReorderGroup: View {
     if let project = model.snapshot.projects.first(where: { $0.id == task.id }) {
       ProjectCardHeader(model: model, project: project, showsCompletionDate: showsCompletionDates)
     } else {
-      TaskRow(model: model, task: task, open: { open(task) }, restrictedMenu: restrictedMenu, showsCompletionDate: showsCompletionDates)
+      TaskRow(model: model, task: task, open: { open(task) }, restrictedMenu: restrictedMenu, showsCompletionDate: showsCompletionDates, todayStyle: todayStyle)
     }
   }
 }

@@ -136,6 +136,7 @@ struct ProjectCardHeader: View {
 }
 
 struct ProjectsScreen: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Bindable var model: AppModel
   var search: String
   var focus: ProjectFocus? = nil
@@ -184,7 +185,7 @@ struct ProjectsScreen: View {
                     }.allowsHitTesting(false)
                 }
             }
-          }.padding(.horizontal, 20).padding(.bottom, 20)
+          }.padding(.horizontal, 20).padding(.bottom, 20).padding(.bottom, dockScrollInset)
         }.refreshable { await model.refresh() }
         .task(id: focus?.id) {
           highlightedProjectID = nil

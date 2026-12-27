@@ -3,6 +3,7 @@ import LockedInDomain
 import SwiftUI
 
 struct CompletedTasksScreen: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Bindable var model: AppModel
   var search: String
   var open: (TaskRecord) -> Void
@@ -56,6 +57,10 @@ struct CompletedTasksScreen: View {
   private var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   private var canTurnPage: Bool { !loading && loadedQuery == query && !model.isMutating }
 
+  private var scrollPagination: Bool {
+    dockScrollInset > 0 && !currentItems.isEmpty && (errorMessage != nil || loadedQuery == query)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
@@ -80,8 +85,10 @@ struct CompletedTasksScreen: View {
       } else {
         taskList
       }
-      Divider()
-      pagination
+      if !scrollPagination {
+        Divider()
+        pagination.padding(.bottom, dockScrollInset)
+      }
     }
     .task(id: request) { await load(request) }
     .onChange(of: filter) { _, _ in resetFilter() }
@@ -108,6 +115,10 @@ struct CompletedTasksScreen: View {
       ScrollView {
         LazyVStack(spacing: 6) { taskCards }
           .padding(.horizontal, 16).padding(.vertical, 8)
+        if scrollPagination {
+          Divider()
+          pagination.padding(.bottom, dockScrollInset)
+        }
       }.refreshable { await refresh() }
       #else
       List {

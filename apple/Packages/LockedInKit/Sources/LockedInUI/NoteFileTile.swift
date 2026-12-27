@@ -15,8 +15,10 @@ struct NoteFileTile: View {
   @State private var exportData: Data?
   @State private var exporting = false
   @State private var error: String?
-  var body: some View {
-    Button { load(export: false) } label: {
+  @ViewBuilder private var label: some View {
+    if attachment.isPreviewImage {
+      NoteImageThumbnail(model: model, image: attachment, commentID: commentID)
+    } else {
       HStack(spacing: 8) {
         if loading { ProgressView().controlSize(.small) }
         else { Image(systemName: "doc.fill").font(.title3).foregroundStyle(Color.accent) }
@@ -28,11 +30,26 @@ struct NoteFileTile: View {
       }.padding(10).padding(.trailing, 10).frame(width: 190, height: 66)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
         .contentShape(RoundedRectangle(cornerRadius: 9))
-    }.buttonStyle(.plain).disabled(loading).help(attachment.fileName)
+    }
+  }
+
+  var body: some View {
+    Button { load(export: false) } label: { label }
+      .buttonStyle(.plain).disabled(loading).help(attachment.fileName)
       .contextMenu {
         Button("Сохранить файл…", systemImage: "square.and.arrow.down") { load(export: true) }
       }
+      #if os(macOS)
       .quickLookPreview($previewFile)
+      #else
+      .sheet(isPresented: Binding(get: { previewFile != nil }, set: { if !$0 { previewFile = nil } })) {
+        if let previewFile {
+          AttachmentQuickLook(url: previewFile)
+            .presentationDragIndicator(.visible)
+            .presentationContentInteraction(.resizes)
+        }
+      }
+      #endif
       .onChange(of: previewFile) { _, value in if value == nil && !exporting { interaction.end() } }
       .onChange(of: exporting) { _, value in if !value && previewFile == nil { interaction.end() } }
       .onDisappear { interaction.end() }
@@ -79,3 +96,31 @@ private struct NoteFileDocument: FileDocument {
     FileWrapper(regularFileWithContents: data)
   }
 }
+
+#if os(iOS)
+private struct AttachmentQuickLook: UIViewControllerRepresentable {
+  let url: URL
+  @Environment(\.dismiss) private var dismiss
+
+  func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+  func makeUIViewController(context: Context) -> UINavigationController {
+    let viewer = QLPreviewController()
+    viewer.dataSource = context.coordinator
+    viewer.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done,
+      primaryAction: UIAction { _ in dismiss() })
+    return UINavigationController(rootViewController: viewer)
+  }
+
+  func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+  final class Coordinator: NSObject, QLPreviewControllerDataSource {
+    let url: URL
+    init(url: URL) { self.url = url }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+      url as NSURL
+    }
+  }
+}
+#endif

@@ -107,10 +107,12 @@ struct TaskEditor: View {
           if let taskID = presentation.taskID { comments(taskID) }
           inspectorSection("Организация") {
             inspectorRow("Список", symbol: "list.bullet") {
-              Picker("Список", selection: $input.listID) {
-                Text("Входящие").tag(UUID?.none)
-                ForEach(model.snapshot.rootLists) { Text($0.name).tag(Optional($0.id)) }
-              }.labelsHidden().fixedSize()
+              #if os(iOS)
+              let name = model.snapshot.rootLists.first { $0.id == input.listID }?.name ?? "Входящие"
+              selectionMenu("Список", value: name) { listPicker }
+              #else
+              listPicker.labelsHidden().fixedSize()
+              #endif
             }
             groupDivider
             inspectorRow("Теги", symbol: "number") {
@@ -144,13 +146,13 @@ struct TaskEditor: View {
             if draftSave == nil && !hasChildren && input.isProject != true {
               groupDivider
               inspectorRow("Проект", symbol: "square.stack") {
-                Picker("Проект", selection: $input.parentID) {
-                  Text("Без проекта").tag(UUID?.none)
-                  ForEach(projectChoices) { project in
-                    Text(project.title).tag(Optional(project.id)).disabled(project.completed)
-                  }
-                }.labelsHidden().frame(maxWidth: 175, alignment: .trailing)
+                #if os(iOS)
+                let title = projectChoices.first { $0.id == input.parentID }?.title ?? "Без проекта"
+                selectionMenu("Проект", value: title) { projectPicker }
+                #else
+                projectPicker.labelsHidden().frame(maxWidth: 175, alignment: .trailing)
                   .boundedTaskSelectionMenu(.projects, titles: ["Без проекта"] + projectChoices.map(\.title))
+                #endif
               }
             }
           }.disabled(isReadOnly)
@@ -530,6 +532,37 @@ struct TaskEditor: View {
   private var inheritedTags: [UUID] {
     inheritedTagsOverride ?? input.parentID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.tagIDs } ?? []
   }
+  private var listPicker: some View {
+    Picker("Список", selection: $input.listID) {
+      Text("Входящие").tag(UUID?.none)
+      ForEach(model.snapshot.rootLists) { Text($0.name).tag(Optional($0.id)) }
+    }
+  }
+  private var projectPicker: some View {
+    Picker("Проект", selection: $input.parentID) {
+      Text("Без проекта").tag(UUID?.none)
+      ForEach(projectChoices) { project in
+        Text(project.title).tag(Optional(project.id)).disabled(project.completed)
+      }
+    }
+  }
+  #if os(iOS)
+  private func selectionMenu<Content: View>(_ label: String, value: String,
+    @ViewBuilder picker: () -> Content) -> some View {
+    Menu {
+      picker().pickerStyle(.inline).labelsHidden()
+    } label: {
+      HStack(spacing: 6) {
+        Text(value).lineLimit(1).truncationMode(.tail)
+        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).fixedSize()
+      }
+      .frame(maxWidth: 175, alignment: .trailing)
+      .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(label))
+    .accessibilityValue(Text(value))
+  }
+  #endif
   private var projectChoices: [TaskRecord] {
     model.snapshot.tasks.filter { candidate in
       candidate.parentID == nil && candidate.id != presentation.taskID

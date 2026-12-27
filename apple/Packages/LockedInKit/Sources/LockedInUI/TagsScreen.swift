@@ -2,6 +2,7 @@ import LockedInDomain
 import SwiftUI
 
 struct TagsScreen: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Bindable var model: AppModel
   var select: (UUID) -> Void
   @State private var editor: TagPresentation?
@@ -34,7 +35,7 @@ struct TagsScreen: View {
             ForEach(model.snapshot.tags.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tag in
               tile(tag, count: counts[tag.id, default: 0])
             }
-          }.padding(.horizontal, 24).padding(.bottom, 24).padding(.top, 2)
+          }.padding(.horizontal, 24).padding(.bottom, 24).padding(.top, 2).padding(.bottom, dockScrollInset)
         }
       }
     }.sheet(item: $editor) { TagEditor(model: model, presentation: $0) }

@@ -3,6 +3,7 @@ import LockedInDomain
 import SwiftUI
 
 struct PhoneCalendarMonthFeed: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
   @Binding var day: Date
   @Binding var rowHeight: CGFloat
   var tasks: [TaskRecord]
@@ -64,7 +65,7 @@ struct PhoneCalendarMonthFeed: View {
                 .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.primary.opacity(0.055)) }
                 .id(month)
             }
-          }.scrollTargetLayout().padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 20)
+          }.scrollTargetLayout().padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 20).padding(.bottom, dockScrollInset)
         }
         .scrollPosition(id: $position, anchor: .top)
         .scrollDisabled(pinchStart != nil)

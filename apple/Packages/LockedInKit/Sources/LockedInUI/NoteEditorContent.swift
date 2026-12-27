@@ -163,13 +163,7 @@ struct NoteImageGallery: View {
       ScrollView(.horizontal) {
         HStack(spacing: 8) {
           ForEach(images) { image in
-            Group {
-              if image.isPreviewImage {
-                NoteImageThumbnail(model: model, image: image, commentID: commentID)
-              } else {
-                NoteFileTile(model: model, attachment: image, commentID: commentID)
-              }
-            }
+            NoteFileTile(model: model, attachment: image, commentID: commentID)
               .overlay(alignment: .topTrailing) {
                 if let remove {
                   Button { remove(image.id) } label: {
@@ -186,30 +180,21 @@ struct NoteImageGallery: View {
   }
 }
 
-private struct NoteImageThumbnail: View {
+struct NoteImageThumbnail: View {
   let model: AppModel
   let image: NoteImage
   let commentID: UUID?
   @State private var picture: Image?
   @State private var failure: String?
-  @State private var preview = false
   var body: some View {
-    Button { if picture != nil { preview = true } } label: {
-      ZStack {
-        RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.06))
-        if let picture { picture.resizable().scaledToFill() }
-        else if failure != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary) }
-        else { ProgressView().controlSize(.small) }
-      }.frame(width: 82, height: 66).clipShape(RoundedRectangle(cornerRadius: 9))
-        .contentShape(RoundedRectangle(cornerRadius: 9))
-    }.buttonStyle(.plain).accessibilityLabel("Открыть картинку")
-      .help(failure ?? image.fileName)
-      .popover(isPresented: $preview) {
-        if let picture {
-          picture.resizable().scaledToFit().frame(width: 300, height: 320).padding(12)
-            .presentationCompactAdaptation(.popover)
-        }
-      }
+    ZStack {
+      RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.06))
+      if let picture { picture.resizable().scaledToFill() }
+      else if failure != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary) }
+      else { ProgressView().controlSize(.small) }
+    }.frame(width: 82, height: 66).clipShape(RoundedRectangle(cornerRadius: 9))
+      .contentShape(RoundedRectangle(cornerRadius: 9))
+      .accessibilityLabel("Открыть картинку")
       .task(id: image.id) {
         do {
           let data = try await model.noteImageData(image, commentID: commentID)

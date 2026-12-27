@@ -73,7 +73,19 @@ struct PhoneCalendarScreen: View {
   }
   var body: some View {
     VStack(spacing: 0) {
-      if monthMode {
+      if UIDevice.current.userInterfaceIdiom == .phone {
+        HStack {
+          Text(day.formatted(monthMode ? .dateTime.year() : .dateTime.month(.wide)).capitalized)
+            .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.75)
+          Spacer()
+          Picker("Вид календаря", selection: Binding(get: { monthMode }, set: switchMode)) {
+            Text("День").tag(false)
+            Text("Месяц").tag(true)
+          }.pickerStyle(.segmented).frame(maxWidth: 178)
+        }.padding(.horizontal, 16).padding(.vertical, 8)
+          .background(Color.mutedSurface)
+        if !monthMode { dayHeader }
+      } else if monthMode {
         HStack {
           Text(day.formatted(.dateTime.year())).font(.system(size: 17, weight: .medium)).foregroundStyle(Color.accent)
           Spacer()
@@ -104,20 +116,24 @@ struct PhoneCalendarScreen: View {
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 16)))
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-      if showUnplanned && !unplanned.isEmpty { unplannedRibbon.transition(.move(edge: .bottom).combined(with: .opacity)) }
-      bottomBar
+      if UIDevice.current.userInterfaceIdiom != .phone {
+        if showUnplanned && !unplanned.isEmpty { unplannedRibbon.transition(.move(edge: .bottom).combined(with: .opacity)) }
+        bottomBar
+      }
     }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Menu {
-          Button { switchMode(false) } label: { Label("День", systemImage: monthMode ? "square" : "checkmark") }
-          Button { switchMode(true) } label: { Label("Месяц", systemImage: monthMode ? "checkmark" : "square") }
-        } label: { Image(systemName: monthMode ? "rectangle.grid.1x2" : "calendar") }
-          .accessibilityLabel("Вид календаря")
-        Button {
-          let now = calendar.dateComponents([.hour, .minute], from: .now)
-          create(calendar.date(bySettingHour: now.hour ?? 9, minute: now.minute ?? 0, second: 0, of: day) ?? day)
-        } label: { Image(systemName: "plus") }.disabled(!model.canEdit).accessibilityLabel("Новая задача в календаре")
+        if UIDevice.current.userInterfaceIdiom != .phone {
+          Menu {
+            Button { switchMode(false) } label: { Label("День", systemImage: monthMode ? "square" : "checkmark") }
+            Button { switchMode(true) } label: { Label("Месяц", systemImage: monthMode ? "checkmark" : "square") }
+          } label: { Image(systemName: monthMode ? "rectangle.grid.1x2" : "calendar") }
+            .accessibilityLabel("Вид календаря")
+          Button {
+            let now = calendar.dateComponents([.hour, .minute], from: .now)
+            create(calendar.date(bySettingHour: now.hour ?? 9, minute: now.minute ?? 0, second: 0, of: day) ?? day)
+          } label: { Image(systemName: "plus") }.disabled(!model.canEdit).accessibilityLabel("Новая задача в календаре")
+        }
       }
     }
     .tint(Color.accent)
@@ -132,12 +148,14 @@ struct PhoneCalendarScreen: View {
   }
   private var dayHeader: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Button { switchMode(true) } label: {
-        HStack(spacing: 5) {
-          Image(systemName: "calendar").font(.system(size: 14, weight: .semibold))
-          Text(day.formatted(.dateTime.month(.wide))).font(.system(size: 19, weight: .semibold))
-        }.foregroundStyle(Color.accent)
-      }.buttonStyle(.plain).accessibilityLabel("Показать месяц")
+      if UIDevice.current.userInterfaceIdiom != .phone {
+        Button { switchMode(true) } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "calendar").font(.system(size: 14, weight: .semibold))
+            Text(day.formatted(.dateTime.month(.wide))).font(.system(size: 19, weight: .semibold))
+          }.foregroundStyle(Color.accent)
+        }.buttonStyle(.plain).accessibilityLabel("Показать месяц")
+      }
       HStack(spacing: 0) {
         ForEach(week, id: \.self) { date in
           let selected = calendar.isDate(date, inSameDayAs: day)

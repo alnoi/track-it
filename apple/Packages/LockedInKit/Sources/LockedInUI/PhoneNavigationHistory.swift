@@ -25,8 +25,9 @@ struct PhoneNavigationHistory {
   var canGoForward: Bool { index + 1 < entries.count }
 
   init(initial: Destination = .board) {
-    entries = [PhoneNavigationEntry(screen: .menu), PhoneNavigationEntry(screen: .section(initial))]
-    index = 1
+    entries = [PhoneNavigationEntry(screen: .section(initial))]
+    if initial != .today { entries.insert(PhoneNavigationEntry(screen: .menu), at: 0) }
+    index = entries.count - 1
   }
   mutating func visit(_ screen: PhoneScreen, calendarFocus: CalendarTaskFocus? = nil) {
     guard screen != current.screen else { return }

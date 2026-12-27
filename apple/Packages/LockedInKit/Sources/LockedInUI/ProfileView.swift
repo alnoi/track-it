@@ -8,12 +8,28 @@ struct ProfileView: View {
   @State private var working = false
   @State private var closing = false
   @State private var message: String?
+  #if os(iOS)
+  @State private var showSettings = false
+  #endif
   @State private var avatarPicker = EmojiPickerSession()
 
   init(model: AppModel) {
     self.model = model
     _emoji = State(initialValue: model.profileUser?.avatarEmoji ?? "")
   }
+  private var isPhone: Bool {
+    #if os(iOS)
+    UIDevice.current.userInterfaceIdiom == .phone
+    #else
+    false
+    #endif
+  }
+
+  private var signOutButton: some View {
+    Button("Выйти из аккаунта", role: .destructive) { Task { await signOut() } }
+      .buttonStyle(.borderedProminent).tint(.red)
+  }
+
   var body: some View {
     NavigationStack {
       ScrollView {
@@ -32,23 +48,41 @@ struct ProfileView: View {
             Text("Изменения без синхронизации сохранятся на этом устройстве до следующего входа в этот аккаунт.")
               .font(.caption).foregroundStyle(.secondary)
           }
+          if isPhone { signOutButton }
         }.padding(24)
       }.navigationTitle("Профиль")
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Закрыть", action: closeProfile).keyboardShortcut(.cancelAction) }
-          ToolbarItemGroup(placement: .confirmationAction) {
-            Button("Выйти из аккаунта", role: .destructive) { Task { await signOut() } }
-              .buttonStyle(.borderedProminent).tint(.red)
-            Button("Сохранить") { Task { await save() } }.disabled((!emoji.isEmpty && !ProfileEmoji.valid(emoji)) || emoji == model.profileUser?.avatarEmoji)
-              .keyboardShortcut(.defaultAction)
+          #if os(iOS)
+          if isPhone {
+            ToolbarItem(placement: .topBarTrailing) {
+              Button("Настройки", systemImage: "gearshape") { showSettings = true }
+                .labelStyle(.iconOnly)
+            }
+          }
+          #endif
+          if !isPhone {
+            ToolbarItemGroup(placement: .confirmationAction) {
+              signOutButton
+              Button("Сохранить") { Task { await save() } }
+                .disabled((!emoji.isEmpty && !ProfileEmoji.valid(emoji)) || emoji == model.profileUser?.avatarEmoji)
+                .keyboardShortcut(.defaultAction)
+            }
           }
         }.disabled(working || model.isMutating || closing)
     }
     #if os(macOS)
     .frame(width: 500, height: 720)
+    #elseif os(iOS)
+    .onChange(of: emoji) { _, value in
+      guard isPhone, value != (model.profileUser?.avatarEmoji ?? "") else { return }
+      Task { await save() }
+    }
+    .interactiveDismissDisabled(isPhone && working)
+    .sheet(isPresented: $showSettings) { SettingsView(model: model) }
     #endif
     .dismissOnOutsideClick(enabled: !working && !model.isMutating && !closing, perform: closeProfile)
-    .submitOnEnter(enabled: !working && !model.isMutating && !closing) { Task { await save() } }
+    .submitOnEnter(enabled: !isPhone && !working && !model.isMutating && !closing) { Task { await save() } }
   }
   private func closeProfile() {
     guard !closing else { return }
@@ -67,7 +101,13 @@ struct ProfileView: View {
     guard emoji != model.profileUser?.avatarEmoji else { closeProfile(); return }
     working = true
     defer { working = false }
-    do { try await model.updateAvatar(emoji); closeProfile() }
-    catch { message = model.friendly(error) }
+    message = nil
+    do {
+      try await model.updateAvatar(emoji)
+      if !isPhone { closeProfile() }
+    } catch {
+      if isPhone { emoji = model.profileUser?.avatarEmoji ?? "" }
+      message = model.friendly(error)
+    }
   }
 }

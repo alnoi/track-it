@@ -34,6 +34,9 @@ private struct BugReportAccess: ViewModifier {
   }
   private var footer: some View {
     HStack { Spacer(); BugReportButton(model: model) }
-      .padding(.horizontal, 14).frame(height: 30).background(.bar)
+      .padding(.horizontal, 14).frame(height: 30)
+      #if os(macOS)
+      .background(.bar)
+      #endif
   }
 }

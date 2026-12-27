@@ -3,6 +3,7 @@ import LockedInDomain
 import UniformTypeIdentifiers
 
 struct CalendarWorkspace: View {
+  @Environment(\.dockScrollInset) private var dockScrollInset
     @Bindable var model: AppModel
     var search: String
     var showCompleted: Bool
@@ -172,7 +173,7 @@ struct CalendarWorkspace: View {
                                     .allowsHitTesting(false)
                                 }
                                }
-                               .frame(height: hourHeight * 24).padding(.bottom,16)
+                               .frame(height: hourHeight * 24).padding(.bottom,16).padding(.bottom, dockScrollInset)
                                .modifier(CalendarFrameReader(enabled: !isPaging) { frame in
                                  guard !isPaging, frame != timelineFrame else { return }
                                  timelineFrame = frame
@@ -317,8 +318,13 @@ struct CalendarWorkspace: View {
     private func allDayBand(dates: [Date], width: CGFloat) -> some View {
       let height = allDayBandHeight(dates: dates)
       return HStack(alignment: .top, spacing: 0) {
+        #if os(macOS)
+        Text("Без\nвремени").font(.system(size: 10)).foregroundStyle(.secondary)
+          .multilineTextAlignment(.center).frame(width: 48, height: height)
+        #else
         Text("Весь\nдень").font(.system(size: 10)).foregroundStyle(.secondary)
           .multilineTextAlignment(.center).frame(width: 48, height: height)
+        #endif
         ForEach(dates, id: \.self) { date in
           ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 4) {
